@@ -1,0 +1,497 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Memories Gallery</title>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcodejs@1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js"></script>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: #101114;
+  color: white;
+  font-family: Arial, sans-serif;
+}
+
+header {
+  text-align: center;
+  padding: 30px 15px;
+  background: #1c1d23;
+}
+
+header h1 { margin: 0 0 10px; }
+
+header p { color: #aaa; }
+
+.container {
+  max-width: 1100px;
+  margin: auto;
+  padding: 20px;
+}
+
+.panel {
+  background: #202127;
+  padding: 20px;
+  border-radius: 14px;
+  margin-bottom: 20px;
+}
+
+input, button {
+  padding: 12px;
+  border: none;
+  border-radius: 8px;
+  font-size: 15px;
+}
+
+input {
+  width: 100%;
+  margin: 8px 0;
+}
+
+button {
+  cursor: pointer;
+  background: white;
+  color: #111;
+  font-weight: bold;
+}
+
+.primary {
+  background: #7c5cff;
+  color: white;
+  width: 100%;
+}
+
+.hidden { display: none !important; }
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fill,minmax(170px,1fr));
+  gap: 15px;
+}
+
+.photo {
+  background: #202127;
+  padding: 8px;
+  border-radius: 12px;
+}
+
+.photo img {
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: cover;
+  border-radius: 8px;
+}
+
+.photo button {
+  width: 100%;
+  margin-top: 8px;
+}
+
+#qr {
+  background: white;
+  display: inline-block;
+  padding: 12px;
+  border-radius: 10px;
+}
+
+.center { text-align: center; }
+
+#status {
+  color: #bdbdc5;
+  font-size: 14px;
+  margin-top: 12px;
+}
+
+.small {
+  color: #aaa;
+  font-size: 13px;
+}
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>📸 Memories Gallery</h1>
+  <p>All our memories in one place ❤️</p>
+</header>
+
+<div class="container">
+
+  <!-- LOGIN -->
+  <section id="loginBox" class="panel">
+    <h2>🔒 Gallery Login</h2>
+    <p class="small">Enter the shared gallery password.</p>
+    <input id="password" type="password"
+      placeholder="Enter gallery password">
+    <button class="primary" id="loginBtn">Login</button>
+    <p id="loginStatus"></p>
+  </section>
+
+  <!-- GALLERY -->
+  <main id="app" class="hidden">
+
+    <section class="panel">
+      <h2>Upload Photos 📤</h2>
+      <p class="small">
+        JPG, PNG, WEBP and HEIC supported.
+        Photos will be converted to JPG.
+      </p>
+
+      <input id="photoInput" type="file"
+        accept="image/*,.heic,.heif" multiple>
+
+      <button class="primary" id="uploadBtn">
+        Upload Selected Photos
+      </button>
+
+      <p id="status"></p>
+    </section>
+
+    <section class="panel center">
+      <h2>Share Gallery 🔗</h2>
+      <p class="small">
+        Scan this QR code to open the gallery.
+      </p>
+      <div id="qr"></div>
+      <p>
+        <button id="copyLink">Copy Gallery Link</button>
+      </p>
+      <p class="small">
+        QR will work for everyone after the website is hosted online.
+      </p>
+    </section>
+
+    <section>
+      <h2>Our Photos ❤️</h2>
+      <p id="photoCount" class="small"></p>
+      <div class="gallery" id="gallery"></div>
+    </section>
+
+    <section class="panel center">
+      <button id="refreshBtn">Refresh Gallery</button>
+      <button id="logoutBtn">Logout</button>
+    </section>
+
+  </main>
+</div>
+
+<script>
+// ===================================
+// 1. SUPABASE SETTINGS
+// ===================================
+
+const SUPABASE_URL = "https://wclipcfolwutsfxegtas.supabase.co";
+const SUPABASE_KEY = "sb_publishable_nv7-7ibDwxZWbZRh5zZqLA_lhWvaQBg";
+
+// Enter the email of the Supabase user
+// you created in Authentication > Users.
+const GALLERY_EMAIL = "salmanrz407@gmail.com";
+
+const BUCKET = "gallery photos";
+const db = supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
+
+// ===================================
+// 2. ELEMENTS
+// ===================================
+
+const loginBox = document.getElementById("loginBox");
+const app = document.getElementById("app");
+const gallery = document.getElementById("gallery");
+
+function showApp() {
+  loginBox.classList.add("hidden");
+  app.classList.remove("hidden");
+  createQR();
+  loadPhotos();
+}
+
+// ===================================
+// 3. LOGIN
+// ===================================
+
+document.getElementById("loginBtn").onclick = async () => {
+  const password = document.getElementById("password").value;
+  const msg = document.getElementById("loginStatus");
+
+  if (!password) {
+    msg.textContent = "Enter password first.";
+    return;
+  }
+
+  msg.textContent = "Logging in...";
+
+  const { error } = await db.auth.signInWithPassword({
+    email: GALLERY_EMAIL,
+    password: password
+  });
+
+  if (error) {
+    msg.textContent = "Login failed. Check password.";
+    return;
+  }
+
+  document.getElementById("password").value = "";
+  showApp();
+};
+
+// ===================================
+// 4. CONVERT ALL PHOTOS TO JPG
+// ===================================
+
+async function convertToJPG(file) {
+  let source = file;
+
+  if (/\.hei[cf]$/i.test(file.name) ||
+      /image\/hei[cf]/i.test(file.type)) {
+
+    if (typeof heic2any !== "function") {
+      throw new Error("HEIC converter could not load.");
+    }
+
+    source = await heic2any({
+      blob: file,
+      toType: "image/jpeg",
+      quality: 0.9
+    });
+
+    if (Array.isArray(source)) source = source[0];
+  }
+
+  const bitmap = await createImageBitmap(source);
+
+  const canvas = document.createElement("canvas");
+  canvas.width = bitmap.width;
+  canvas.height = bitmap.height;
+
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(bitmap, 0, 0);
+
+  bitmap.close();
+
+  return await new Promise((resolve, reject) => {
+    canvas.toBlob(blob => {
+      if (blob) resolve(blob);
+      else reject(new Error("JPG conversion failed."));
+    }, "image/jpeg", 0.9);
+  });
+}
+
+// ===================================
+// 5. UPLOAD PHOTOS
+// ===================================
+
+document.getElementById("uploadBtn").onclick =
+async () => {
+
+  const input = document.getElementById("photoInput");
+  const files = Array.from(input.files);
+
+  const status = document.getElementById("status");
+
+  if (!files.length) {
+    status.textContent = "Please select photos first.";
+    return;
+  }
+
+  const btn = document.getElementById("uploadBtn");
+  btn.disabled = true;
+
+  let success = 0;
+  let failed = 0;
+
+  for (let i = 0; i < files.length; i++) {
+    try {
+      status.textContent =
+        `Converting and uploading ${i + 1}/${files.length}...`;
+
+      const jpg = await convertToJPG(files[i]);
+
+      const filename =
+        Date.now() + "-" +
+        Math.random().toString(36).slice(2) + ".jpg";
+
+      const { error } = await db.storage
+        .from(BUCKET)
+        .upload(filename, jpg, {
+          contentType: "image/jpeg",
+          upsert: false
+        });
+
+      if (error) throw error;
+
+      success++;
+
+    } catch (error) {
+      console.error(error);
+      failed++;
+    }
+  }
+
+  status.textContent =
+    `Uploaded: ${success} | Failed: ${failed}`;
+
+  btn.disabled = false;
+  input.value = "";
+
+  await loadPhotos();
+};
+
+// ===================================
+// 6. LOAD GALLERY
+// ===================================
+
+async function loadPhotos() {
+
+  gallery.innerHTML = "<p>Loading photos...</p>";
+
+  const { data, error } = await db.storage
+    .from(BUCKET)
+    .list("", {
+      limit: 1000,
+      sortBy: {
+        column: "created_at",
+        order: "desc"
+      }
+    });
+
+  if (error) {
+    gallery.textContent = "Unable to load photos.";
+    console.error(error);
+    return;
+  }
+
+  gallery.innerHTML = "";
+
+  const photos = (data || []).filter(item =>
+    item.name.toLowerCase().endsWith(".jpg")
+  );
+
+  document.getElementById("photoCount").textContent =
+    photos.length + " photos available";
+
+  for (const photo of photos) {
+
+    const { data: signed, error: urlError } =
+      await db.storage
+        .from(BUCKET)
+        .createSignedUrl(photo.name, 3600);
+
+    if (urlError) continue;
+
+    const card = document.createElement("div");
+    card.className = "photo";
+
+    const img = document.createElement("img");
+    img.src = signed.signedUrl;
+    img.loading = "lazy";
+    img.alt = "Gallery photo";
+
+    const download = document.createElement("button");
+    download.textContent = "⬇ Download";
+
+    download.onclick = async () => {
+  try {
+    download.disabled = true;
+    download.textContent = "Downloading...";
+
+    const response = await fetch(signed.signedUrl);
+
+    if (!response.ok) {
+      throw new Error("Download failed");
+    }
+
+    const blob = await response.blob();
+    const blobUrl = URL.createObjectURL(blob);
+
+    const a = document.createElement("a");
+    a.href = blobUrl;
+    a.download = photo.name;
+
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+
+    setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
+
+  } catch (error) {
+    alert("Download failed. Please try again.");
+    console.error(error);
+  } finally {
+    download.disabled = false;
+    download.textContent = "⬇ Download";
+  }
+};
+
+    card.appendChild(img);
+    card.appendChild(download);
+    gallery.appendChild(card);
+  }
+}
+
+// ===================================
+// 7. QR CODE
+// ===================================
+
+function createQR() {
+  const qr = document.getElementById("qr");
+  qr.innerHTML = "";
+
+  if (location.protocol === "http:" ||
+      location.protocol === "https:") {
+
+    new QRCode(qr, {
+      text: location.href,
+      width: 180,
+      height: 180
+    });
+  }
+}
+
+document.getElementById("copyLink").onclick = () => {
+  navigator.clipboard.writeText(location.href)
+    .then(() => alert("Gallery link copied!"))
+    .catch(() => alert("Copy the website address from browser."));
+};
+
+// ===================================
+// 8. REFRESH AND LOGOUT
+// ===================================
+
+document.getElementById("refreshBtn").onclick =
+  loadPhotos;
+
+document.getElementById("logoutBtn").onclick =
+async () => {
+  await db.auth.signOut();
+  app.classList.add("hidden");
+  loginBox.classList.remove("hidden");
+};
+
+// ===================================
+// 9. CHECK EXISTING LOGIN
+// ===================================
+
+async function checkLogin() {
+  const { data } = await db.auth.getSession();
+
+  if (data.session) {
+    showApp();
+  }
+}
+
+checkLogin();
+
+</script>
+</body>
+</html>
